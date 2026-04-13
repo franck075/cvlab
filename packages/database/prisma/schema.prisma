@@ -1,0 +1,684 @@
+// ============================================
+// CVLAB - SCHEMA PRISMA COMPLET
+// ============================================
+// Base de données : PostgreSQL (auto-hébergé)
+// ORM : Prisma
+// Projet : CVLab
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// 1. USERS & AUTHENTICATION (NextAuth.js)
+// ============================================
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  password      String?
+  phone         String?
+  avatar        String?
+  credits       Int       @default(0)
+  role          UserRole  @default(USER)
+  emailVerified DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations NextAuth
+  accounts Account[]
+  sessions Session[]
+
+  // Relations CVLab
+  builtCVs         BuiltCV[]
+  cvAnalyses       CVAnalysis[]
+  coverLetters     CoverLetter[]
+  applications     Application[]
+  interviews       Interview[]
+  jobMatches       JobMatch[]
+  jobAlerts        JobAlert[]
+  transactions     Transaction[]
+  creditHistory    CreditHistory[]
+  notifications    Notification[]
+
+  @@index([email])
+  @@index([role])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+enum UserRole {
+  USER
+  ADMIN
+  SUPERADMIN
+}
+
+// ============================================
+// 2. CV TEMPLATES
+// ============================================
+
+model CVTemplate {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  description String?
+  thumbnail   String
+  category    TemplateCategory
+  isActive    Boolean  @default(true)
+  isPremium   Boolean  @default(false)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  builtCVs BuiltCV[]
+
+  @@index([category])
+  @@index([isActive, sortOrder])
+}
+
+enum TemplateCategory {
+  PROFESSIONAL
+  CREATIVE
+  MINIMAL
+  MODERN
+  EXECUTIVE
+  ATS_FRIENDLY
+}
+
+// ============================================
+// 3. BUILT CVs (CV créés par les utilisateurs)
+// ============================================
+
+model BuiltCV {
+  id         String @id @default(cuid())
+  userId     String
+  templateId String
+  title      String
+
+  // Contenu du CV (JSON structuré)
+  personalInfo   Json // {name, email, phone, address, linkedin, website, photo}
+  summary        String?        @db.Text
+  experiences    Json           @default("[]")
+  education      Json           @default("[]")
+  skills         Json           @default("[]")
+  languages      Json           @default("[]")
+  certifications Json           @default("[]")
+  projects       Json           @default("[]")
+  customSections Json           @default("[]")
+
+  // Personnalisation
+  primaryColor   String @default("#0A66C2")
+  secondaryColor String @default("#191919")
+  fontFamily     String @default("Inter")
+  fontSize       Int    @default(11)
+  lineSpacing    Float  @default(1.5)
+
+  // Métadonnées
+  lastExportedAt DateTime?
+  exportCount    Int       @default(0)
+  atsScore       Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  template   CVTemplate   @relation(fields: [templateId], references: [id])
+  analyses   CVAnalysis[]
+  jobMatches JobMatch[]
+
+  @@index([userId])
+  @@index([templateId])
+  @@index([createdAt])
+}
+
+// ============================================
+// 4. CV ANALYSIS
+// ============================================
+
+model CVAnalysis {
+  id        String @id @default(cuid())
+  userId    String
+  builtCvId String
+
+  // Infos du poste analysé
+  jobTitle       String
+  jobDescription String  @db.Text
+  company        String?
+
+  // Résultats de l'analyse
+  score           Int // Score global 0-100
+  atsScore        Int?
+  strengths       Json    @default("[]")
+  weaknesses      Json    @default("[]")
+  recommendations Json    @default("[]")
+  keywords        Json    @default("{}")
+  redFlags        Json    @default("[]")
+  summary         String? @db.Text
+  matchPercentage Int?
+  detailedScores  Json? // {technical, experience, education, ats}
+
+  creditsUsed Int      @default(8)
+  createdAt   DateTime @default(now())
+
+  // Relations
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  builtCv BuiltCV @relation(fields: [builtCvId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([builtCvId])
+  @@index([createdAt])
+}
+
+// ============================================
+// 5. JOB OFFERS (Offres d'emploi)
+// ============================================
+
+model JobOffer {
+  id         String  @id @default(cuid())
+  externalId String?
+  source     String // "adzuna", "pole_emploi", "manual", etc.
+
+  title       String
+  company     String
+  companyLogo String?
+
+  description     String  @db.Text
+  descriptionHtml String? @db.Text
+
+  locationCity    String?
+  locationCountry String  @default("CI")
+  isRemote        Boolean @default(false)
+
+  contractType    ContractType?
+  experienceLevel ExperienceLevel?
+
+  salaryMin      Int?
+  salaryMax      Int?
+  salaryCurrency String  @default("XOF")
+  salaryPeriod   String? // "yearly", "monthly"
+
+  skills     Json @default("[]")
+  categories Json @default("[]")
+
+  applicationUrl   String?
+  applicationEmail String?
+
+  postedAt  DateTime?
+  expiresAt DateTime?
+
+  isFeatured        Boolean @default(false)
+  isActive          Boolean @default(true)
+  viewsCount        Int     @default(0)
+  applicationsCount Int     @default(0)
+
+  rawData Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  matches      JobMatch[]
+  applications Application[]
+
+  @@unique([externalId, source])
+  @@index([source])
+  @@index([locationCountry, locationCity])
+  @@index([contractType])
+  @@index([isActive, postedAt])
+  @@index([isFeatured])
+}
+
+enum ContractType {
+  CDI
+  CDD
+  FREELANCE
+  STAGE
+  ALTERNANCE
+  INTERIM
+}
+
+enum ExperienceLevel {
+  JUNIOR
+  CONFIRMED
+  SENIOR
+  EXPERT
+}
+
+// ============================================
+// 6. JOB MATCHING
+// ============================================
+
+model JobMatch {
+  id         String  @id @default(cuid())
+  userId     String
+  jobOfferId String
+  builtCvId  String?
+
+  matchScore   Int // 0-100
+  matchDetails Json? // {skills: 85, experience: 70, location: 100}
+
+  status JobMatchStatus @default(NEW)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobOffer JobOffer  @relation(fields: [jobOfferId], references: [id], onDelete: Cascade)
+  builtCv  BuiltCV?  @relation(fields: [builtCvId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, jobOfferId])
+  @@index([userId, matchScore])
+  @@index([status])
+}
+
+enum JobMatchStatus {
+  NEW
+  VIEWED
+  SAVED
+  APPLIED
+  NOT_INTERESTED
+}
+
+// ============================================
+// 7. JOB ALERTS
+// ============================================
+
+model JobAlert {
+  id     String @id @default(cuid())
+  userId String
+
+  name String
+
+  keywords         String[]
+  locations        String[]
+  contractTypes    ContractType[]
+  experienceLevels ExperienceLevel[]
+  salaryMin        Int?
+  remoteOnly       Boolean          @default(false)
+
+  frequency AlertFrequency @default(DAILY)
+  isActive  Boolean        @default(true)
+
+  lastSentAt   DateTime?
+  matchesCount Int       @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([isActive])
+}
+
+enum AlertFrequency {
+  INSTANT
+  DAILY
+  WEEKLY
+}
+
+// ============================================
+// 8. APPLICATIONS (Candidatures)
+// ============================================
+
+model Application {
+  id            String  @id @default(cuid())
+  userId        String
+  jobOfferId    String?
+  builtCvId     String?
+  coverLetterId String?
+
+  // Copie des infos (si offre supprimée)
+  jobTitle    String
+  companyName String
+  jobUrl      String?
+
+  status        ApplicationStatus @default(APPLIED)
+  statusHistory Json              @default("[]")
+
+  appliedAt  DateTime  @default(now())
+  responseAt DateTime?
+
+  notes       String? @db.Text
+  nextAction  String?
+  nextActionAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobOffer    JobOffer?    @relation(fields: [jobOfferId], references: [id], onDelete: SetNull)
+  coverLetter CoverLetter? @relation(fields: [coverLetterId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([status])
+  @@index([appliedAt])
+}
+
+enum ApplicationStatus {
+  DRAFT
+  APPLIED
+  VIEWED
+  INTERVIEW
+  OFFER
+  REJECTED
+  ACCEPTED
+  WITHDRAWN
+}
+
+// ============================================
+// 9. COVER LETTERS (Lettres de motivation)
+// ============================================
+
+model CoverLetter {
+  id     String @id @default(cuid())
+  userId String
+
+  title    String
+  company  String
+  position String
+  content  String @db.Text
+  tone     String @default("professional")
+  language String @default("fr")
+
+  creditsUsed Int      @default(5)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  applications Application[]
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+// ============================================
+// 10. INTERVIEW PREPARATION
+// ============================================
+
+model Interview {
+  id     String @id @default(cuid())
+  userId String
+
+  company       String
+  position      String
+  interviewDate DateTime?
+  interviewType String    @default("in-person")
+
+  // Contenu généré par l'IA
+  commonQuestions    Json  @default("[]")
+  technicalQuestions Json  @default("[]")
+  questionsToAsk     Json  @default("[]")
+  keyPoints          Json  @default("[]")
+  companyResearch    Json?
+
+  creditsUsed Int      @default(10)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([interviewDate])
+}
+
+// ============================================
+// 11. TRANSACTIONS (Paiements)
+// ============================================
+
+model Transaction {
+  id     String @id @default(cuid())
+  userId String
+
+  // Infos transaction
+  amount        Int // Montant en FCFA
+  currency      String            @default("XOF")
+  credits       Int // Crédits achetés
+  status        TransactionStatus @default(PENDING)
+  paymentMethod PaymentMethod
+
+  // IDs externes
+  gatewayId   String  @unique // ID CinetPay
+  gatewayData Json?
+  receiptUrl  String?
+
+  // Métadonnées
+  packName     String?
+  errorMessage String?
+
+  createdAt   DateTime  @default(now())
+  completedAt DateTime?
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+enum TransactionStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  ORANGE_MONEY
+  MTN_MONEY
+  MOOV_MONEY
+  WAVE
+  VISA
+  MASTERCARD
+}
+
+// ============================================
+// 12. CREDIT HISTORY (Historique crédits)
+// ============================================
+
+model CreditHistory {
+  id     String @id @default(cuid())
+  userId String
+
+  amount      Int // Positif = ajout, Négatif = consommation
+  balance     Int // Solde après opération
+  type        CreditType
+  description String
+
+  referenceType String? // "transaction", "cv_export", "analysis", etc.
+  referenceId   String?
+
+  createdAt DateTime @default(now())
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+enum CreditType {
+  PURCHASE
+  EXPORT_CV
+  ANALYSIS
+  COVER_LETTER
+  INTERVIEW_PREP
+  AI_IMPROVEMENT
+  BONUS
+  REFUND
+}
+
+// ============================================
+// 13. NOTIFICATIONS
+// ============================================
+
+model Notification {
+  id     String @id @default(cuid())
+  userId String
+
+  title   String
+  message String
+  type    NotificationType
+  isRead  Boolean          @default(false)
+
+  actionUrl String?
+  data      Json?
+
+  createdAt DateTime @default(now())
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([isRead])
+  @@index([createdAt])
+}
+
+enum NotificationType {
+  INFO
+  SUCCESS
+  WARNING
+  ERROR
+  JOB_MATCH
+  JOB_ALERT
+  CREDIT_LOW
+  PROMOTION
+}
+
+// ============================================
+// 14. BLOG POSTS
+// ============================================
+
+model BlogPost {
+  id       String @id @default(cuid())
+  authorId String
+
+  title           String
+  slug            String @unique
+  excerpt         String
+  content         String   @db.Text
+  featuredImage   String?
+  category        String
+  tags            String[]
+  metaDescription String?
+
+  isPublished Boolean   @default(false)
+  publishedAt DateTime?
+  viewsCount  Int       @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([slug])
+  @@index([category])
+  @@index([isPublished, publishedAt])
+}
+
+// ============================================
+// 15. CONTACT MESSAGES
+// ============================================
+
+model ContactMessage {
+  id String @id @default(cuid())
+
+  name    String
+  email   String
+  phone   String?
+  subject String
+  message String @db.Text
+
+  isRead      Boolean   @default(false)
+  respondedAt DateTime?
+
+  userId String?
+
+  createdAt DateTime @default(now())
+
+  @@index([email])
+  @@index([isRead])
+  @@index([createdAt])
+}
+
+// ============================================
+// 16. AUDIT LOG
+// ============================================
+
+model AuditLog {
+  id     String  @id @default(cuid())
+  userId String?
+
+  action     String
+  resource   String?
+  resourceId String?
+  details    Json?
+  ipAddress  String?
+  userAgent  String?
+
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([action])
+  @@index([createdAt])
+}
+
+// ============================================
+// 17. SETTINGS (Configuration globale)
+// ============================================
+
+model Setting {
+  id    String @id @default(cuid())
+  key   String @unique
+  value Json
+
+  updatedAt DateTime @updatedAt
+}

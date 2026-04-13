@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm run build:*)",
+      "Bash(cat \"/c/projects/cvlab/src/app/\\(dashboard\\)/dashboard/page.tsx\")",
+      "Bash(find /c/projects/cvlab -maxdepth 1 -name .* -type f)",
+      "Bash(xargs ls:*)",
+      "Bash(git -C /c/projects/cvlab log --oneline -10)",
+      "Bash(docker compose:*)",
+      "Bash(netstat -aon)",
+      "Bash(powershell.exe -Command \"Get-NetTCPConnection -LocalPort 5432 2>null | Select-Object OwningProcess,LocalAddress,LocalPort\")",
+      "Bash(pnpm exec:*)",
+      "Bash(pnpm build:*)",
+      "Bash(DATABASE_URL=\"postgresql://cvlab:cvlab123@127.0.0.1:5433/cvlab?schema=public\" JWT_SECRET=\"VVUwYW5XME0xQWptNUlSNllMMEYwS09LRWhsUDJwZGlo\" NODE_ENV=development API_PORT=3001 timeout 15 node dist/apps/api/src/main.js)",
+      "Bash(pnpm add:*)",
+      "Bash(DATABASE_URL=\"postgresql://cvlab:cvlab123@127.0.0.1:5433/cvlab?schema=public\" JWT_SECRET=\"VVUwYW5XME0xQWptNUlSNllMMEYwS09LRWhsUDJwZGlo\" NODE_ENV=development API_PORT=3001 timeout 15 node dist/main.js)",
+      "Bash(DATABASE_URL=\"postgresql://cvlab:cvlab123@127.0.0.1:5433/cvlab?schema=public\" JWT_SECRET=\"VVUwYW5XME0xQWptNUlSNllMMEYwS09LRWhsUDJwZGlo\" NODE_ENV=development API_PORT=3001 timeout 12 node dist/main.js)"
+    ]
+  }
+}
